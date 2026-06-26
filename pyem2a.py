@@ -1,8 +1,9 @@
-#!/bin/python
+#!/usr/bin/env python3
 
 import sys
 import os
 import urllib.request
+import urllib.error
 import emoji
 import re
 
@@ -27,28 +28,43 @@ def checkArguments(args):
     args.remove('--mirror')
 
 def getUnicode(arg):
-  try:
-    pattern = re.compile('^:.*:$')
-    if pattern.match(arg):
-      emojiStr = emoji.emojize(arg, language="alias")
-    else:
-      emojiStr = arg
-    emojiStrs.append(emojiStr)
-    return ('{:X}'.format(ord(emojiStr))).lower()
-  except:
-    print('Error: {arg} is not recognized as an emoji.')
+  pattern = re.compile('^:.*:$')
+  if pattern.match(arg):
+    emojiStr = emoji.emojize(arg, language="alias")
+  else:
+    emojiStr = arg
+  if not emojiStr:
+    print(f'Error: {arg} is not recognized as an emoji.')
+    sys.exit(1)
+  emojiStrs.append(emojiStr)
+  # An emoji can span several codepoints (e.g. base char + U+FE0F variation
+  # selector), so join every codepoint with '-' rather than calling ord().
+  return '-'.join('{:x}'.format(ord(c)) for c in emojiStr)
 
 
 # Extract emojis into images/ if we haven't already done so
 def extractEmojis(unicode):
   global fileName
-  # test if file already exists
-  fileName = f'./images/{unicode}.png'
-  file_exists = os.path.exists(fileName)
-  if not file_exists:
-    # download emoji
-    url = f'https://emoji.aranja.com/static/emoji-data/img-apple-160/{unicode}.png'
-    urllib.request.urlretrieve(url, fileName)
+  # The CDN's filenames are inconsistent about the trailing variation
+  # selector, so try the full codepoint sequence first, then a version with
+  # the trailing '-fe0f' stripped.
+  candidates = [unicode]
+  if unicode.endswith('-fe0f'):
+    candidates.append(unicode[:-len('-fe0f')])
+  for candidate in candidates:
+    fileName = f'./images/{candidate}.png'
+    if os.path.exists(fileName):
+      return
+    url = f'https://emoji.aranja.com/static/emoji-data/img-apple-160/{candidate}.png'
+    try:
+      urllib.request.urlretrieve(url, fileName)
+      return
+    except urllib.error.HTTPError:
+      # remove the empty file urlretrieve may have left behind, then fall back
+      if os.path.exists(fileName):
+        os.remove(fileName)
+  print(f'Error: no emoji image found for U+{unicode.upper()}.')
+  sys.exit(1)
 
 
 def createImageFolder():
